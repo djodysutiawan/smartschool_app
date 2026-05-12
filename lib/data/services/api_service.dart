@@ -1,7 +1,7 @@
 // lib/data/services/api_service.dart
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart'; // ✅ untuk kIsWeb
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_constants.dart';
 
@@ -11,14 +11,13 @@ class ApiService {
 
   ApiService._() {
     _dio = Dio(BaseOptions(
-      baseUrl: AppConstants.baseUrl, // ✅ otomatis pilih URL sesuai platform
+      baseUrl: AppConstants.baseUrl,
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 30),
       sendTimeout: const Duration(seconds: 30),
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
-        // ✅ Wajib untuk CORS di browser
         if (kIsWeb) 'X-Requested-With': 'XMLHttpRequest',
       },
     ));
@@ -29,7 +28,6 @@ class ApiService {
         if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
         }
-        // ✅ Pastikan header CORS selalu ada saat web
         if (kIsWeb) {
           options.headers['X-Requested-With'] = 'XMLHttpRequest';
         }
@@ -69,7 +67,6 @@ class ApiService {
         final isTimeout = e.type == DioExceptionType.connectionTimeout ||
             e.type == DioExceptionType.receiveTimeout ||
             e.type == DioExceptionType.sendTimeout;
-        // ✅ Jangan retry CORS error, langsung lempar
         final isCors = kIsWeb && e.type == DioExceptionType.connectionError;
         if (isTimeout && !isCors && attempt <= maxRetry) {
           // ignore: avoid_print
@@ -153,7 +150,7 @@ class ApiService {
     return res.data as Map<String, dynamic>;
   }
 
-  // ── Upload avatar (bytes — works on web & mobile) ─────────────────────
+  // ── Upload avatar ──────────────────────────────────────────────────────
   Future<Map<String, dynamic>> uploadAvatarBytes(
     List<int> bytes,
     String fileName,
@@ -195,6 +192,35 @@ class ApiService {
         'admin' => '/admin',
         _ => '/siswa',
       };
+
+  // ── Generic GET ───────────────────────────────────────────────────────
+  //
+  // Dipakai oleh absensi_ortu_provider dan provider lain yang butuh
+  // endpoint fleksibel tanpa perlu method spesifik.
+  //
+  // Contoh:
+  //   _api.get('ortu/absensi/hari-ini', params: {'siswa_id': 3})
+  //   _api.get('ortu/kehadiran-gerbang/rekap', params: {'bulan': 5, 'tahun': 2025})
+  //
+  Future<Map<String, dynamic>> get(
+    String path, {
+    Map<String, dynamic>? params,
+  }) async {
+    final res = await _requestWithRetry(() => _dio.get(
+          '/$path',
+          queryParameters: params,
+        ));
+    return res.data as Map<String, dynamic>;
+  }
+
+  // ── Generic POST ──────────────────────────────────────────────────────
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    final res = await _requestWithRetry(() => _dio.post('/$path', data: data));
+    return res.data as Map<String, dynamic>;
+  }
 
   // ── Jadwal ────────────────────────────────────────────────────────────
   Future<Map<String, dynamic>> getJadwal(String role, {String? hari}) async {
@@ -255,6 +281,7 @@ class ApiService {
 
   Future<Map<String, dynamic>> getSiswaAbsensiStatusHariIni() =>
       getAbsensiStatusHariIni('siswa');
+
   Future<Map<String, dynamic>> getSiswaAbsensiRiwayat({
     String? status,
     String? tanggalDari,
@@ -322,6 +349,7 @@ class ApiService {
     int perPage = 20,
   }) =>
       getNotifikasi('siswa', status: status, page: page, perPage: perPage);
+
   Future<Map<String, dynamic>> getSiswaNotifikasiDetail(int id) =>
       getNotifikasiDetail('siswa', id);
 
@@ -357,6 +385,7 @@ class ApiService {
     int perPage = 15,
   }) =>
       getPengumuman('siswa', cari: cari, page: page, perPage: perPage);
+
   Future<Map<String, dynamic>> getSiswaPengumumanDetail(int id) =>
       getPengumumanDetail('siswa', id);
 
