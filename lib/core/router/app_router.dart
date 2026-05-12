@@ -35,41 +35,6 @@ class AppRoutes {
   static const siswaUjian = '/ujian';
   static const siswaPelanggaran = '/kedisiplinan';
 
-  // Guru
-  static const guruJadwal = '/jadwal';
-  static const guruTugas = '/tugas';
-  static const guruMateri = '/materi';
-  static const guruAbsensi = '/absensi';
-  static const guruJurnal = '/jurnal';
-  static const guruNilai = '/nilai';
-  static const guruUjian = '/ujian';
-  static const guruIzin = '/izin-keluar';
-  static const guruKetersediaan = '/ketersediaan';
-
-  // Piket
-  static const piketLog = '/piket-log';
-  static const piketPelanggaran = '/piket-pelanggaran';
-  static const piketIzin = '/piket-izin';
-  static const piketLaporan = '/piket-laporan';
-  static const piketAbsensiGuru = '/piket-absensi-guru';
-  static const piketScanQr = '/piket-scan-qr';
-
-  // Admin
-  static const adminUsers = '/admin-users';
-  static const adminGuru = '/admin-guru';
-  static const adminSiswa = '/admin-siswa';
-  static const adminOrangTua = '/admin-orang-tua';
-  static const adminKelas = '/admin-kelas';
-  static const adminMapel = '/admin-mapel';
-  static const adminJadwal = '/admin-jadwal';
-  static const adminAbsensi = '/admin-absensi';
-  static const adminPelanggaran = '/admin-pelanggaran';
-  static const adminLaporan = '/admin-laporan';
-  static const adminTugas = '/admin-tugas';
-  static const adminNilai = '/admin-nilai';
-  static const adminIzin = '/admin-izin';
-  static const adminPiket = '/admin-piket';
-
   // Ortu
   static const ortuAbsensi = '/ortu-absensi';
   static const ortuNilai = '/ortu-nilai';
@@ -77,9 +42,11 @@ class AppRoutes {
   static const ortuKedisiplinan = '/ortu-kedisiplinan';
 
   static String homeForRole(String? role) => dashboard;
+
+  static bool isAllowedRole(String? role) =>
+      role == 'siswa' || role == 'orang_tua';
 }
 
-// ── Route publik (tidak butuh auth) ───────────────────────────────────────
 const _publicRoutes = {AppRoutes.splash, AppRoutes.login};
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -91,31 +58,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     AppRoutes.siswaMateri,
     AppRoutes.siswaUjian,
     AppRoutes.siswaPelanggaran,
-    AppRoutes.guruJurnal,
-    AppRoutes.guruNilai,
-    AppRoutes.guruUjian,
-    AppRoutes.guruIzin,
-    AppRoutes.guruKetersediaan,
-    AppRoutes.piketLog,
-    AppRoutes.piketPelanggaran,
-    AppRoutes.piketIzin,
-    AppRoutes.piketLaporan,
-    AppRoutes.piketAbsensiGuru,
-    AppRoutes.piketScanQr,
-    AppRoutes.adminUsers,
-    AppRoutes.adminGuru,
-    AppRoutes.adminSiswa,
-    AppRoutes.adminOrangTua,
-    AppRoutes.adminKelas,
-    AppRoutes.adminMapel,
-    AppRoutes.adminJadwal,
-    AppRoutes.adminAbsensi,
-    AppRoutes.adminPelanggaran,
-    AppRoutes.adminLaporan,
-    AppRoutes.adminTugas,
-    AppRoutes.adminNilai,
-    AppRoutes.adminIzin,
-    AppRoutes.adminPiket,
     AppRoutes.ortuAbsensi,
     AppRoutes.ortuNilai,
     AppRoutes.ortuTugas,
@@ -130,26 +72,23 @@ final routerProvider = Provider<GoRouter>((ref) {
       final loc = state.matchedLocation;
       final isPublic = _publicRoutes.contains(loc);
 
-      // 1. Tunggu init selesai — tampilkan splash
       if (auth.isLoading) {
         return loc == AppRoutes.splash ? null : AppRoutes.splash;
       }
 
       final isAuth = auth.isAuthenticated;
+      final hasAccess = AppRoutes.isAllowedRole(auth.user?.role);
 
-      // 2. Belum login → paksa ke login (semua kondisi !isAuth selain public)
-      if (!isAuth) {
-        // FIX: sebelumnya hanya cek !isPublic, sekarang return login
-        // untuk SEMUA kondisi tidak terauth termasuk setelah logout
+      // Belum login atau role tidak diizinkan → paksa ke login
+      if (!isAuth || !hasAccess) {
         return isPublic ? null : AppRoutes.login;
       }
 
-      // 3. Sudah login & masih di splash/login → arahkan ke home
-      if (isAuth && isPublic) {
+      // Sudah login & masih di splash/login → ke home
+      if (isAuth && hasAccess && isPublic) {
         return AppRoutes.homeForRole(auth.user?.role);
       }
 
-      // 4. Semua kondisi lain → tidak perlu redirect
       return null;
     },
     routes: [
@@ -204,12 +143,9 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-// ── Notifier: trigger GoRouter refresh saat auth berubah ──────────────────
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(this._ref) {
     _ref.listen<AuthState>(authProvider, (prev, next) {
-      // FIX: trigger redirect setiap kali isAuthenticated berubah
-      // termasuk saat logout (isAuthenticated: true → false)
       if (prev?.isLoading != next.isLoading ||
           prev?.isAuthenticated != next.isAuthenticated) {
         notifyListeners();

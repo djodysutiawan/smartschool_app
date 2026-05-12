@@ -1,6 +1,7 @@
 // lib/features/profile/screens/edit_profile_screen.dart
 
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +10,7 @@ import '../../../core/router/app_router.dart';
 import '../../../data/providers/auth_provider.dart';
 import '../../../data/models/user_model.dart';
 
-// ── Design tokens (selaras dengan dashboard _DC) ───────────────────────────
+// ── Design tokens ──────────────────────────────────────────────────────────
 class _EC {
   static const bg = Color(0xFFF0F7FF);
   static const surface = Color(0xFFFFFFFF);
@@ -107,11 +108,22 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen>
   Future<void> _uploadAvatar() async {
     if (_pendingImageBytes == null || _pendingImageName == null) return;
     setState(() => _uploadingAvatar = true);
+
     final ok = await ref.read(authProvider.notifier).uploadAvatar(
           _pendingImageBytes!,
           _pendingImageName!,
         );
+
     if (!mounted) return;
+
+    if (ok) {
+      // Bersihkan Flutter image cache agar Image.network tidak tampilkan
+      // gambar lama yang masih di-cache setelah upload berhasil.
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      debugPrint('🧹 Image cache cleared after avatar upload');
+    }
+
     setState(() {
       _uploadingAvatar = false;
       _pendingImageBytes = null;
@@ -169,14 +181,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen>
       body: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          // ── Header (selaras dengan dashboard) ─────────────────────
           SliverToBoxAdapter(
             child: _EditHeroHeader(
               onBack: () => context.go(AppRoutes.profile),
             ),
           ),
-
-          // ── Tab bar ────────────────────────────────────────────────
           SliverToBoxAdapter(
             child: Container(
               color: _EC.surface,
@@ -184,8 +193,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen>
               child: _StyledTabBar(controller: _tabController),
             ),
           ),
-
-          // ── Tab content ────────────────────────────────────────────
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(
@@ -390,7 +397,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen>
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// HERO HEADER (selaras dashboard)
+// HERO HEADER
 // ══════════════════════════════════════════════════════════════════════════
 class _EditHeroHeader extends StatelessWidget {
   const _EditHeroHeader({required this.onBack});
@@ -455,9 +462,9 @@ class _EditHeroHeader extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Edit Profil',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: Colors.white,
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
@@ -484,7 +491,7 @@ class _EditHeroHeader extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// STYLED TAB BAR (selaras design system)
+// STYLED TAB BAR
 // ══════════════════════════════════════════════════════════════════════════
 class _StyledTabBar extends StatelessWidget {
   const _StyledTabBar({required this.controller});
@@ -605,7 +612,7 @@ class _AvatarTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fotoUrl = user?.fotoUrl;
+    final fotoUrl = user?.fotoUrl ?? '';
     final name = user?.displayName ?? '';
     final inisial = name.isNotEmpty ? name[0].toUpperCase() : 'U';
     final roleColor = _roleColor(user?.role ?? '');
@@ -622,7 +629,7 @@ class _AvatarTab extends StatelessWidget {
               const SizedBox(height: 16),
             ],
 
-            // ── Avatar ────────────────────────────────────────────
+            // ── Avatar preview ─────────────────────────────────────
             Center(
               child: Stack(
                 children: [
@@ -714,7 +721,6 @@ class _AvatarTab extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // ── Info box ─────────────────────────────────────────
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -750,7 +756,6 @@ class _AvatarTab extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // ── Action buttons ───────────────────────────────────
             if (pendingBytes == null) ...[
               _PrimaryButton(
                 label: 'Pilih Foto dari Galeri',
@@ -829,28 +834,62 @@ class _AvatarTab extends StatelessWidget {
     );
   }
 
-  Widget _buildAvatarChild(String? fotoUrl, String inisial) {
+  Widget _buildAvatarChild(String fotoUrl, String inisial) {
+    // Tampilkan preview foto yang dipilih (belum di-upload)
     if (pendingBytes != null) {
       return Image.memory(pendingBytes!, fit: BoxFit.cover);
     }
-    if (fotoUrl != null && fotoUrl.isNotEmpty) {
-      return Image.network(
-        fotoUrl,
-        fit: BoxFit.cover,
-        headers: const {'Cache-Control': 'no-cache'},
-        loadingBuilder: (_, child, progress) {
-          if (progress == null) return child;
-          return const Center(
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: Colors.white));
-        },
-        errorBuilder: (_, __, ___) => _InitialsWidget(inisial: inisial),
+
+    // Gunakan Image.network — cross-platform (web + mobile).
+    // Cache-busting sudah ditangani via ?v=timestamp di authProvider,
+    // sehingga ValueKey(fotoUrl) di parent cukup memaksa rebuild widget.
+    if (fotoUrl.isNotEmpty) {
+      return _AvatarNetworkImage(
+        key: ValueKey(fotoUrl),
+        url: fotoUrl,
+        inisial: inisial,
       );
     }
+
     return _InitialsWidget(inisial: inisial);
   }
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// AVATAR NETWORK IMAGE — Cross-platform (Web + Mobile)
+// Menggunakan Image.network. dart:io / HttpClient tidak dipakai karena
+// tidak support Flutter Web.
+// ══════════════════════════════════════════════════════════════════════════
+class _AvatarNetworkImage extends StatelessWidget {
+  const _AvatarNetworkImage({
+    super.key,
+    required this.url,
+    required this.inisial,
+  });
+  final String url;
+  final String inisial;
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      headers: const {'Cache-Control': 'no-cache'},
+      loadingBuilder: (_, child, progress) {
+        if (progress == null) return child;
+        return const Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Colors.white54,
+          ),
+        );
+      },
+      errorBuilder: (_, __, ___) => _InitialsWidget(inisial: inisial),
+    );
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────
 class _InitialsWidget extends StatelessWidget {
   const _InitialsWidget({required this.inisial});
   final String inisial;
@@ -870,8 +909,6 @@ class _InitialsWidget extends StatelessWidget {
 // ══════════════════════════════════════════════════════════════════════════
 // SHARED WIDGETS
 // ══════════════════════════════════════════════════════════════════════════
-
-// ── Form card (selaras _CardShell dashboard) ───────────────────────────────
 class _FormCard extends StatelessWidget {
   const _FormCard({
     required this.title,
@@ -938,7 +975,6 @@ class _FormCard extends StatelessWidget {
   }
 }
 
-// ── Labeled field ──────────────────────────────────────────────────────────
 class _LabeledField extends StatelessWidget {
   const _LabeledField({
     required this.label,
@@ -976,7 +1012,6 @@ class _LabeledField extends StatelessWidget {
   }
 }
 
-// ── Eye button ─────────────────────────────────────────────────────────────
 class _EyeBtn extends StatelessWidget {
   const _EyeBtn({required this.obscure, required this.onTap});
   final bool obscure;
@@ -995,7 +1030,6 @@ class _EyeBtn extends StatelessWidget {
   }
 }
 
-// ── Primary button ─────────────────────────────────────────────────────────
 class _PrimaryButton extends StatelessWidget {
   const _PrimaryButton({
     required this.label,
@@ -1061,7 +1095,6 @@ class _PrimaryButton extends StatelessWidget {
   }
 }
 
-// ── Feedback banner ────────────────────────────────────────────────────────
 class _FeedbackBanner extends StatelessWidget {
   const _FeedbackBanner({required this.message, required this.isSuccess});
   final String message;
@@ -1108,7 +1141,6 @@ class _FeedbackBanner extends StatelessWidget {
   }
 }
 
-// ── Dot pattern painter ────────────────────────────────────────────────────
 class _DotPatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {

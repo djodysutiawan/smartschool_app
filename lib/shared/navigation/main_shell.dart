@@ -7,7 +7,6 @@ import '../../core/router/app_router.dart';
 import '../../data/providers/auth_provider.dart';
 import '../../data/models/user_model.dart';
 
-// ── Design tokens ──────────────────────────────────────────────────────────
 class _SC {
   static const surface = Color(0xFFFFFFFF);
   static const bg = Color(0xFFF0F7FF);
@@ -17,7 +16,6 @@ class _SC {
   static const text3 = Color(0xFFAABDD4);
 }
 
-// ══════════════════════════════════════════════════════════════════════════
 class MainShell extends ConsumerWidget {
   const MainShell({super.key, required this.child});
   final Widget child;
@@ -34,26 +32,21 @@ class MainShell extends ConsumerWidget {
         backgroundColor: Color(0xFFF0F7FF),
         body: Center(
           child: CircularProgressIndicator(
-            color: Color(0xFF1A6FE8),
-            strokeWidth: 2.5,
-          ),
+              color: Color(0xFF1A6FE8), strokeWidth: 2.5),
         ),
       );
     }
 
-    // ── Murni Mobile layout ────────────────────────────────────────────
     return _MobileShell(user: user, child: child);
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════════
-// MOBILE SHELL
-// ══════════════════════════════════════════════════════════════════════════
 class _MobileShell extends ConsumerWidget {
   const _MobileShell({required this.user, required this.child});
   final UserModel user;
   final Widget child;
 
+  /// Nav items per role — hanya 5 tab yang paling sering diakses
   List<_NavBarItem> _navItems(String role) => switch (role) {
         'siswa' => [
             _NavBarItem(AppRoutes.dashboard, Icons.home_rounded,
@@ -62,42 +55,6 @@ class _MobileShell extends ConsumerWidget {
                 Icons.calendar_today_outlined, 'Jadwal'),
             _NavBarItem(AppRoutes.siswaAbsensi, Icons.fingerprint,
                 Icons.fingerprint, 'Absensi'),
-            _NavBarItem(AppRoutes.notifikasi, Icons.notifications_rounded,
-                Icons.notifications_outlined, 'Notifikasi'),
-            _NavBarItem(AppRoutes.profile, Icons.person_rounded,
-                Icons.person_outline, 'Profil'),
-          ],
-        'guru' => [
-            _NavBarItem(AppRoutes.dashboard, Icons.home_rounded,
-                Icons.home_outlined, 'Beranda'),
-            _NavBarItem(AppRoutes.guruJadwal, Icons.calendar_today_rounded,
-                Icons.calendar_today_outlined, 'Jadwal'),
-            _NavBarItem(AppRoutes.guruAbsensi, Icons.fact_check_rounded,
-                Icons.fact_check_outlined, 'Absensi'),
-            _NavBarItem(AppRoutes.notifikasi, Icons.notifications_rounded,
-                Icons.notifications_outlined, 'Notifikasi'),
-            _NavBarItem(AppRoutes.profile, Icons.person_rounded,
-                Icons.person_outline, 'Profil'),
-          ],
-        'guru_piket' => [
-            _NavBarItem(AppRoutes.dashboard, Icons.home_rounded,
-                Icons.home_outlined, 'Beranda'),
-            _NavBarItem(AppRoutes.piketLog, Icons.shield_rounded,
-                Icons.shield_outlined, 'Piket'),
-            _NavBarItem(AppRoutes.piketPelanggaran, Icons.warning_rounded,
-                Icons.warning_outlined, 'Pelanggaran'),
-            _NavBarItem(AppRoutes.notifikasi, Icons.notifications_rounded,
-                Icons.notifications_outlined, 'Notifikasi'),
-            _NavBarItem(AppRoutes.profile, Icons.person_rounded,
-                Icons.person_outline, 'Profil'),
-          ],
-        'admin' => [
-            _NavBarItem(AppRoutes.dashboard, Icons.home_rounded,
-                Icons.home_outlined, 'Beranda'),
-            _NavBarItem(AppRoutes.adminSiswa, Icons.groups_rounded,
-                Icons.groups_outlined, 'Siswa'),
-            _NavBarItem(AppRoutes.adminLaporan, Icons.analytics_rounded,
-                Icons.analytics_outlined, 'Laporan'),
             _NavBarItem(AppRoutes.notifikasi, Icons.notifications_rounded,
                 Icons.notifications_outlined, 'Notifikasi'),
             _NavBarItem(AppRoutes.profile, Icons.person_rounded,
@@ -122,6 +79,7 @@ class _MobileShell extends ConsumerWidget {
     final loc = GoRouterState.of(context).matchedLocation;
     final items = _navItems(user.role);
 
+    // Tentukan tab aktif berdasarkan prefix route
     int activeIndex = 0;
     for (int i = 0; i < items.length; i++) {
       final r = items[i].route;
@@ -139,15 +97,11 @@ class _MobileShell extends ConsumerWidget {
     return Scaffold(
       backgroundColor: _SC.bg,
       body: child,
-      bottomNavigationBar: _BottomNav(
-        items: items,
-        activeIndex: activeIndex,
-      ),
+      bottomNavigationBar: _BottomNav(items: items, activeIndex: activeIndex),
     );
   }
 }
 
-// ── Bottom nav data ────────────────────────────────────────────────────────
 class _NavBarItem {
   const _NavBarItem(this.route, this.iconActive, this.iconInactive, this.label);
   final String route;
@@ -155,7 +109,6 @@ class _NavBarItem {
   final String label;
 }
 
-// ── Bottom nav widget ──────────────────────────────────────────────────────
 class _BottomNav extends StatelessWidget {
   const _BottomNav({required this.items, required this.activeIndex});
   final List<_NavBarItem> items;
@@ -224,7 +177,7 @@ class _BottomNavTile extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: isActive
                   ? const LinearGradient(
-                      colors: [Color(0xFF1A6FE8), Color(0xFF10B77F)],
+                      colors: [_SC.brand, _SC.green],
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
                     )

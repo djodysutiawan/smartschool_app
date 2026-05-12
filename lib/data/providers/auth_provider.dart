@@ -13,9 +13,6 @@ class AuthState {
   final bool isAuthenticated;
   final UserModel? user;
   final String? error;
-
-  /// Route tujuan setelah login berhasil.
-  /// Diset sekali di login(), lalu dikosongkan setelah router membacanya.
   final String? pendingRedirect;
 
   const AuthState({
@@ -64,7 +61,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   final _api = ApiService.instance;
 
-  // ── Init: cek token tersimpan ─────────────────────────────────────────
+  // ── Init ──────────────────────────────────────────────────────────────
   Future<void> _init() async {
     final token = await _api.getToken();
     if (token == null || token.isEmpty) {
@@ -104,7 +101,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       await _api.saveToken(token);
 
-      // FIX: tentukan redirect berdasarkan role user yang baru login
       final redirectPath = AppRoutes.homeForRole(user.role);
 
       state = state.copyWith(
@@ -208,18 +204,33 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final updatedUser =
           UserModel.fromJson(data['user'] as Map<String, dynamic>);
 
+      // Ambil avatar_url dari response (Laravel kirim full URL via asset())
       final rawAvatarUrl =
           data['avatar_url'] as String? ?? updatedUser.avatarUrl;
-      final cacheBustedUser = rawAvatarUrl != null
-          ? updatedUser.copyWith(
-              avatarUrl:
-                  '$rawAvatarUrl?v=${DateTime.now().millisecondsSinceEpoch}',
-            )
-          : updatedUser;
+
+      UserModel finalUser;
+
+      if (rawAvatarUrl != null && rawAvatarUrl.isNotEmpty) {
+        // FIX: tambahkan ?v=timestamp untuk cache-busting.
+        // Ini mengubah URL sehingga:
+        // 1. ValueKey(fotoUrl) di _ProfileImage dan _AvatarNetworkImage
+        //    mendeteksi perubahan dan recreate widget → download ulang gambar.
+        // 2. HttpClient tidak meng-cache berdasarkan URL (karena URL berbeda).
+        final cacheBustedUrl =
+            '$rawAvatarUrl?v=${DateTime.now().millisecondsSinceEpoch}';
+
+        // FIX: update avatarUrl DAN siswa/guru fotoUrl sekaligus.
+        // UserModel.fotoUrl getter mengutamakan avatarUrl, jadi ini sudah
+        // cukup — tapi kita juga update fotoUrl di sub-model agar konsisten
+        // jika ada kode lain yang langsung akses user.siswa?.fotoUrl.
+        finalUser = _applyAvatarUrl(updatedUser, cacheBustedUrl);
+      } else {
+        finalUser = updatedUser;
+      }
 
       state = state.copyWith(
         isLoading: false,
-        user: cacheBustedUser,
+        user: finalUser,
         clearError: true,
       );
       return true;
@@ -238,6 +249,57 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  // FIX: helper — terapkan URL baru ke avatarUrl dan sub-model fotoUrl sekaligus
+  // agar UserModel.fotoUrl getter selalu mengembalikan URL terbaru dari manapun
+  // diakses (lewat avatarUrl maupun lewat siswa/guru fallback).
+  UserModel _applyAvatarUrl(UserModel user, String url) {
+    SiswaModel? updatedSiswa = user.siswa;
+    GuruModel? updatedGuru = user.guru;
+
+    // Update fotoUrl di sub-model agar fallback path di fotoUrl getter
+    // juga sudah fresh (walaupun avatarUrl sudah lebih prioritas).
+    switch (user.role) {
+      case 'siswa':
+        if (updatedSiswa != null) {
+          updatedSiswa = SiswaModel(
+            id: updatedSiswa.id,
+            namaLengkap: updatedSiswa.namaLengkap,
+            nis: updatedSiswa.nis,
+            fotoUrl: url, // ← update ke URL baru
+            kelas: updatedSiswa.kelas,
+            kelasId: updatedSiswa.kelasId,
+            tempatLahir: updatedSiswa.tempatLahir,
+            tanggalLahir: updatedSiswa.tanggalLahir,
+            alamat: updatedSiswa.alamat,
+            noTelp: updatedSiswa.noTelp,
+            jenisKelamin: updatedSiswa.jenisKelamin,
+          );
+        }
+        break;
+      case 'guru':
+      case 'guru_piket':
+        if (updatedGuru != null) {
+          updatedGuru = GuruModel(
+            id: updatedGuru.id,
+            namaLengkap: updatedGuru.namaLengkap,
+            nip: updatedGuru.nip,
+            fotoUrl: url, // ← update ke URL baru
+            mapel: updatedGuru.mapel,
+            noTelp: updatedGuru.noTelp,
+            alamat: updatedGuru.alamat,
+            jenisKelamin: updatedGuru.jenisKelamin,
+          );
+        }
+        break;
+    }
+
+    return user.copyWith(
+      avatarUrl: url,
+      siswa: updatedSiswa,
+      guru: updatedGuru,
+    );
+  }
+
   // ── Refresh user dari server ──────────────────────────────────────────
   Future<void> refreshUser() async {
     try {
@@ -250,7 +312,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  // ── Helper: ekstrak pesan error dari DioException ─────────────────────
+  // ── Helper ────────────────────────────────────────────────────────────
   String _extractError(DioException e) {
     try {
       final data = e.response?.data;

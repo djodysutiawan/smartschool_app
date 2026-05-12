@@ -1,56 +1,37 @@
 // lib/core/constants/app_constants.dart
 
-import 'package:flutter/foundation.dart'; // ✅ untuk kIsWeb
+import 'package:flutter/foundation.dart';
 
 class AppConstants {
   AppConstants._();
 
-  // ── App Info ──────────────────────────────────────────────────────────────
   static const String appName = 'SmartSchool';
   static const String appVersion = '1.0.0';
   static const String schoolName = 'SMK Bustanul Ulum';
 
-  // ── Base URL ──────────────────────────────────────────────────────────────
-  // ✅ Otomatis pilih URL sesuai platform:
-  //   - Web (Chrome)   → localhost (karena CORS hanya izinkan same-origin / localhost)
-  //   - Android/lainnya → IP LAN (karena emulator tidak bisa resolve .test)
+  // Laravel php artisan serve → localhost:8000
+  static const String _localBase = 'http://localhost:8000';
+  static const String _lanBase = 'http://10.222.161.71';
+
   static String get baseUrl {
-    if (kIsWeb) {
-      return 'http://smartschool.test/api'; // Chrome: pakai localhost
-    }
-    return 'http://10.222.161.71/api'; // Android: pakai IP LAN
+    if (kIsWeb) return '$_localBase/api';
+    return '$_lanBase/api';
   }
 
-  // ── Storage URL ───────────────────────────────────────────────────────────
-  static String get _storageBase {
-    if (kIsWeb) {
-      return 'http://smartschool.test';
-    }
-    return 'http://10.222.161.71';
+  static String get storageBase {
+    if (kIsWeb) return _localBase;
+    return _lanBase;
   }
 
-  /// Konversi URL gambar dari Laravel agar bisa diakses di emulator Android / Chrome.
+  /// Normalisasi URL gambar dari server.
+  /// APP_URL=http://localhost:8000 → asset() sudah generate URL yang benar untuk web.
+  /// Hanya perlu ganti jika URL masih pakai domain lama atau 127.0.0.1.
   static String fixImageUrl(String? url) {
     if (url == null || url.isEmpty) return '';
-
-    final fixed = url
-        .replaceAll('http://smartschool.test', _storageBase)
-        .replaceAll('http://localhost:8000', _storageBase)
-        .replaceAll('http://localhost', _storageBase)
-        .replaceAll('http://127.0.0.1:8000', _storageBase)
-        .replaceAll('http://127.0.0.1', _storageBase);
-
-    assert(() {
-      if (url != fixed) {
-        // ignore: avoid_print
-        print('📷 rawFotoUrl   : $url');
-        // ignore: avoid_print
-        print('📷 fixedFotoUrl : $fixed');
-      }
-      return true;
-    }());
-
-    return fixed;
+    return url
+        .replaceAll('http://smartschool.test', storageBase)
+        .replaceAll('http://127.0.0.1:8000', storageBase)
+        .replaceAll('http://127.0.0.1', storageBase);
   }
 
   // ── Storage Keys ──────────────────────────────────────────────────────────
@@ -113,6 +94,5 @@ class AppConstants {
   // ── Admin Endpoints ───────────────────────────────────────────────────────
   static const String adminDashboard = '/admin/dashboard';
 
-  // ── Misc ──────────────────────────────────────────────────────────────────
   static const String pingEndpoint = '/ping';
 }

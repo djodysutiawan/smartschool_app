@@ -1,9 +1,31 @@
 // lib/data/models/dashboard_model.dart
+//
+// PERUBAHAN UTAMA vs versi lama:
+//   • SiswaDashboard.fromJson — Laravel kirim nested:
+//       data.tugas.belum_dikumpulkan
+//       data.nilai.rata_rata_bulan_ini
+//       data.notifikasi.unread
+//       data.rekap_bulan_ini.total_hari_efektif  (sudah include di dalam map)
+//       data.rekap_bulan_ini.persentase_hadir
+//       mata_pelajaran → field 'nama', bukan 'nama_mata_pelajaran'
+//   • OrangTuaDashboard.fromJson — Laravel TETAP kirim { success, data: {...} }
+//       wrapper sesuai kode PHP terbaru (response()->json(['success'=>true,'data'=>[...]]))
+//       anak diambil dari data['anak_aktif'], bukan data['anak']
+//       tugas_belum_dikumpulkan ada di data langsung
+//   • JadwalItem — mata_pelajaran field 'nama' (bukan 'nama_mata_pelajaran')
+//   • TugasItem   — mata_pelajaran field 'nama' (bukan 'nama_mata_pelajaran')
 
 // ── Siswa Dashboard ────────────────────────────────────────────────────────
-// Laravel: { success, data: { jadwal_hari_ini, absensi_hari_ini, rekap_bulan_ini,
-//   total_hari_efektif, persentase_hadir, tugas_belum_dikumpulkan,
-//   total_tugas_dikumpulkan, rata_rata_nilai, total_pelanggaran, unread_notifikasi } }
+// Laravel: { success, data: {
+//   siswa, jadwal_hari_ini, hari_ini, absensi_hari_ini,
+//   rekap_bulan_ini: { hadir, izin, sakit, alfa, total_hari_efektif, persentase_hadir },
+//   tugas: { belum_dikumpulkan, total_dikumpulkan_bulan_ini },
+//   ujian: { aktif, mendatang },
+//   materi_terbaru,
+//   nilai: { terbaru, rata_rata_bulan_ini },
+//   total_pelanggaran_tahun_ini,
+//   notifikasi: { unread, terbaru }
+// } }
 class SiswaDashboard {
   final List<JadwalItem> jadwalHariIni;
   final AbsensiHariIni? absensiHariIni;
@@ -15,6 +37,7 @@ class SiswaDashboard {
   final double rataRataNilai;
   final int totalPelanggaran;
   final int unreadNotifikasi;
+  final SiswaInfo? siswaInfo;
 
   const SiswaDashboard({
     required this.jadwalHariIni,
@@ -27,10 +50,33 @@ class SiswaDashboard {
     required this.rataRataNilai,
     required this.totalPelanggaran,
     required this.unreadNotifikasi,
+    this.siswaInfo,
   });
 
   factory SiswaDashboard.fromJson(Map<String, dynamic> j) {
-    final data = j['data'] as Map<String, dynamic>;
+    // Laravel kirim { success: true, data: {...} }
+    final data = (j['data'] as Map<String, dynamic>?) ?? j;
+
+    // ── rekap_bulan_ini ─────────────────────────────────────────────────
+    final rekap = data['rekap_bulan_ini'] as Map<String, dynamic>? ?? {};
+
+    // ── tugas ────────────────────────────────────────────────────────────
+    // Laravel: data.tugas.belum_dikumpulkan  (list)
+    //          data.tugas.total_dikumpulkan_bulan_ini (int)
+    final tugasMap = data['tugas'] as Map<String, dynamic>? ?? {};
+    final rawTugas = tugasMap['belum_dikumpulkan'] as List? ?? [];
+
+    // ── nilai ────────────────────────────────────────────────────────────
+    // Laravel: data.nilai.rata_rata_bulan_ini (double)
+    final nilaiMap = data['nilai'] as Map<String, dynamic>? ?? {};
+
+    // ── notifikasi ────────────────────────────────────────────────────────
+    // Laravel: data.notifikasi.unread (int)
+    final notifMap = data['notifikasi'] as Map<String, dynamic>? ?? {};
+
+    // ── siswa info ────────────────────────────────────────────────────────
+    final siswaRaw = data['siswa'] as Map<String, dynamic>?;
+
     return SiswaDashboard(
       jadwalHariIni: (data['jadwal_hari_ini'] as List? ?? [])
           .map((e) => JadwalItem.fromJson(e as Map<String, dynamic>))
@@ -39,24 +85,45 @@ class SiswaDashboard {
           ? AbsensiHariIni.fromJson(
               data['absensi_hari_ini'] as Map<String, dynamic>)
           : null,
-      rekapBulanIni: RekapAbsensi.fromJson(
-          data['rekap_bulan_ini'] as Map<String, dynamic>? ?? {}),
-      totalHariEfektif: data['total_hari_efektif'] as int? ?? 0,
-      persentaseHadir: data['persentase_hadir'] as int? ?? 0,
-      tugasBelumDikumpulkan: (data['tugas_belum_dikumpulkan'] as List? ?? [])
+      rekapBulanIni: RekapAbsensi.fromJson(rekap),
+      totalHariEfektif: rekap['total_hari_efektif'] as int? ?? 0,
+      persentaseHadir: rekap['persentase_hadir'] as int? ?? 0,
+      tugasBelumDikumpulkan: rawTugas
           .map((e) => TugasItem.fromJson(e as Map<String, dynamic>))
           .toList(),
-      totalTugasDikumpulkan: data['total_tugas_dikumpulkan'] as int? ?? 0,
-      rataRataNilai: (data['rata_rata_nilai'] as num? ?? 0).toDouble(),
-      totalPelanggaran: data['total_pelanggaran'] as int? ?? 0,
-      unreadNotifikasi: data['unread_notifikasi'] as int? ?? 0,
+      totalTugasDikumpulkan:
+          tugasMap['total_dikumpulkan_bulan_ini'] as int? ?? 0,
+      rataRataNilai: (nilaiMap['rata_rata_bulan_ini'] as num? ?? 0).toDouble(),
+      totalPelanggaran: data['total_pelanggaran_tahun_ini'] as int? ?? 0,
+      unreadNotifikasi: notifMap['unread'] as int? ?? 0,
+      siswaInfo: siswaRaw != null ? SiswaInfo.fromJson(siswaRaw) : null,
     );
   }
 }
 
+// ── Siswa Info (embedded di dashboard) ────────────────────────────────────
+class SiswaInfo {
+  final int id;
+  final String namaLengkap;
+  final String? nis;
+  final String? kelas;
+
+  const SiswaInfo({
+    required this.id,
+    required this.namaLengkap,
+    this.nis,
+    this.kelas,
+  });
+
+  factory SiswaInfo.fromJson(Map<String, dynamic> j) => SiswaInfo(
+        id: j['id'] as int? ?? 0,
+        namaLengkap: j['nama_lengkap'] as String? ?? '',
+        nis: j['nis'] as String?,
+        kelas: j['kelas'] as String?,
+      );
+}
+
 // ── Admin Dashboard ────────────────────────────────────────────────────────
-// Laravel: { success, data: { statistik, absensi.hari_ini, pelanggaran,
-//   akademik, izin, notifikasi } }
 class AdminDashboard {
   final int totalSiswa;
   final int totalGuru;
@@ -85,7 +152,7 @@ class AdminDashboard {
   });
 
   factory AdminDashboard.fromJson(Map<String, dynamic> j) {
-    final data = j['data'] as Map<String, dynamic>;
+    final data = (j['data'] as Map<String, dynamic>?) ?? j;
     final statistik = data['statistik'] as Map<String, dynamic>? ?? {};
     final pelanggaran = data['pelanggaran'] as Map<String, dynamic>? ?? {};
     final akademik = data['akademik'] as Map<String, dynamic>? ?? {};
@@ -111,9 +178,6 @@ class AdminDashboard {
 }
 
 // ── Guru Dashboard ─────────────────────────────────────────────────────────
-// Laravel: { success, data: { jadwal_hari_ini, statistik: { total_tugas,
-//   tugas_belum_nilai (bukan belum_dinilai!), ujian_aktif, jurnal_bulan_ini,
-//   absensi_hari_ini, unread_notifikasi }, jurnal_terbaru, pengumpulan_terbaru } }
 class GuruDashboard {
   final List<JadwalItem> jadwalHariIni;
   final int totalTugas;
@@ -132,30 +196,22 @@ class GuruDashboard {
   });
 
   factory GuruDashboard.fromJson(Map<String, dynamic> j) {
-    final data = j['data'] as Map<String, dynamic>;
+    final data = (j['data'] as Map<String, dynamic>?) ?? j;
     final statistik = data['statistik'] as Map<String, dynamic>? ?? {};
     return GuruDashboard(
       jadwalHariIni: (data['jadwal_hari_ini'] as List? ?? [])
           .map((e) => JadwalItem.fromJson(e as Map<String, dynamic>))
           .toList(),
       totalTugas: statistik['total_tugas'] as int? ?? 0,
-      // FIX: Laravel kirim 'tugas_belum_nilai', bukan 'belum_dinilai'
       belumDinilai: statistik['tugas_belum_nilai'] as int? ?? 0,
       ujianAktif: statistik['ujian_aktif'] as int? ?? 0,
       jurnalBulanIni: statistik['jurnal_bulan_ini'] as int? ?? 0,
-      // FIX: unread_notifikasi ada di dalam statistik untuk guru
       unreadNotifikasi: statistik['unread_notifikasi'] as int? ?? 0,
     );
   }
 }
 
 // ── Guru Piket Dashboard ───────────────────────────────────────────────────
-// Laravel: flat JSON (tanpa success/data wrapper):
-// { guru_aktif, log_hari_ini, hari_ini, jadwal_hari_ini, jadwal_saya,
-//   stats: { piket_checkin_hari_ini, pelanggaran_hari_ini, izin_menunggu,
-//             izin_sedang_keluar },
-//   unread_count, notifikasi_terbaru, pengumuman, izin_menunggu (list),
-//   pelanggaran_hari_ini (list), guru_sedang_piket, laporan_hari_ini }
 class PiketDashboard {
   final int piketCheckinHariIni;
   final int pelanggaranHariIni;
@@ -174,7 +230,6 @@ class PiketDashboard {
   });
 
   factory PiketDashboard.fromJson(Map<String, dynamic> j) {
-    // Piket tidak pakai wrapper data/success — langsung root
     final stats = j['stats'] as Map<String, dynamic>? ?? {};
     return PiketDashboard(
       piketCheckinHariIni: stats['piket_checkin_hari_ini'] as int? ?? 0,
@@ -182,17 +237,18 @@ class PiketDashboard {
       izinMenunggu: stats['izin_menunggu'] as int? ?? 0,
       izinSedangKeluar: stats['izin_sedang_keluar'] as int? ?? 0,
       unreadNotifikasi: j['unread_count'] as int? ?? 0,
-      // sudah checkin jika log_hari_ini tidak null
       sudahCheckin: j['log_hari_ini'] != null,
     );
   }
 }
 
 // ── OrangTua Dashboard ─────────────────────────────────────────────────────
-// Laravel: flat JSON (tanpa success/data wrapper):
-// { orang_tua, anak_list, anak, absensi_hari_ini, rekap_absensi,
-//   tugas_belum_dikumpulkan, total_pelanggaran, rata_rata_nilai,
-//   unread_notifikasi }
+// Laravel kirim: { success: true, data: {
+//   orang_tua, anak_aktif, jumlah_anak,
+//   absensi_hari_ini, rekap_absensi_bulan_ini,
+//   tugas_belum_dikumpulkan, total_pelanggaran,
+//   rata_rata_nilai, unread_notifikasi
+// } }
 class OrangTuaDashboard {
   final AbsensiHariIni? absensiHariIni;
   final int totalPelanggaran;
@@ -201,6 +257,8 @@ class OrangTuaDashboard {
   final List<TugasItem> tugasBelumDikumpulkan;
   final String? namaAnak;
   final String? kelasAnak;
+  final int jumlahAnak;
+  final List<RekapAbsensiOrtu> rekapAbsensiBulanIni;
 
   const OrangTuaDashboard({
     this.absensiHariIni,
@@ -210,33 +268,73 @@ class OrangTuaDashboard {
     required this.tugasBelumDikumpulkan,
     this.namaAnak,
     this.kelasAnak,
+    this.jumlahAnak = 1,
+    this.rekapAbsensiBulanIni = const [],
   });
 
   factory OrangTuaDashboard.fromJson(Map<String, dynamic> j) {
-    // FIX: Ortu tidak pakai wrapper data/success — langsung root
-    // 'anak' adalah object siswa pertama
-    final anak = j['anak'] as Map<String, dynamic>?;
+    // Laravel kirim { success: true, data: {...} }
+    final data = (j['data'] as Map<String, dynamic>?) ?? j;
+
+    // anak_aktif = object siswa
+    final anak = data['anak_aktif'] as Map<String, dynamic>?;
+
+    // rekap_absensi_bulan_ini = list per anak
+    final rekapRaw = data['rekap_absensi_bulan_ini'] as List? ?? [];
 
     return OrangTuaDashboard(
-      absensiHariIni: j['absensi_hari_ini'] != null
+      absensiHariIni: data['absensi_hari_ini'] != null
           ? AbsensiHariIni.fromJson(
-              j['absensi_hari_ini'] as Map<String, dynamic>)
+              data['absensi_hari_ini'] as Map<String, dynamic>)
           : null,
-      totalPelanggaran: j['total_pelanggaran'] as int? ?? 0,
-      rataRataNilai: (j['rata_rata_nilai'] as num?)?.toDouble(),
-      unreadNotifikasi: j['unread_notifikasi'] as int? ?? 0,
-      // FIX: tugas_belum_dikumpulkan dari Laravel adalah Tugas model
-      // field-nya: id, judul (dari nama/judul), batas_waktu, mata_pelajaran (relasi)
-      tugasBelumDikumpulkan: (j['tugas_belum_dikumpulkan'] as List? ?? [])
+      totalPelanggaran: data['total_pelanggaran'] as int? ?? 0,
+      rataRataNilai: (data['rata_rata_nilai'] as num?)?.toDouble(),
+      unreadNotifikasi: data['unread_notifikasi'] as int? ?? 0,
+      tugasBelumDikumpulkan: (data['tugas_belum_dikumpulkan'] as List? ?? [])
           .map((e) => TugasItem.fromJsonOrtu(e as Map<String, dynamic>))
           .toList(),
-      // FIX: nama anak dari field 'nama_lengkap' pada object siswa
+      // anak_aktif → id, nama_lengkap, kelas
       namaAnak: anak?['nama_lengkap'] as String?,
-      // FIX: kelas dari relasi kelas.nama_kelas
-      kelasAnak:
-          (anak?['kelas'] as Map<String, dynamic>?)?['nama_kelas'] as String?,
+      kelasAnak: anak?['kelas'] as String?,
+      jumlahAnak: data['jumlah_anak'] as int? ?? 1,
+      rekapAbsensiBulanIni: rekapRaw
+          .map((e) => RekapAbsensiOrtu.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
+}
+
+// ── Rekap absensi untuk OrangTua (per anak) ────────────────────────────────
+class RekapAbsensiOrtu {
+  final int siswaId;
+  final String nama;
+  final String? kelas;
+  final int hadir;
+  final int izin;
+  final int sakit;
+  final int alfa;
+
+  const RekapAbsensiOrtu({
+    required this.siswaId,
+    required this.nama,
+    this.kelas,
+    required this.hadir,
+    required this.izin,
+    required this.sakit,
+    required this.alfa,
+  });
+
+  factory RekapAbsensiOrtu.fromJson(Map<String, dynamic> j) => RekapAbsensiOrtu(
+        siswaId: j['siswa_id'] as int? ?? 0,
+        nama: j['nama'] as String? ?? '',
+        kelas: j['kelas'] as String?,
+        hadir: j['hadir'] as int? ?? 0,
+        izin: j['izin'] as int? ?? 0,
+        sakit: j['sakit'] as int? ?? 0,
+        alfa: j['alfa'] as int? ?? 0,
+      );
+
+  int get total => hadir + izin + sakit + alfa;
 }
 
 // ── Shared models ──────────────────────────────────────────────────────────
@@ -261,14 +359,14 @@ class JadwalItem {
   });
 
   factory JadwalItem.fromJson(Map<String, dynamic> j) {
-    // Laravel kirim relasi as nested object
-    // mataPelajaran: j['mata_pelajaran'] bisa berupa Map atau String
+    // mata_pelajaran: Laravel kirim field 'nama' (bukan 'nama_mata_pelajaran')
     String? mapel;
     final mp = j['mata_pelajaran'];
     if (mp is String) {
       mapel = mp;
     } else if (mp is Map<String, dynamic>) {
-      mapel = mp['nama_mata_pelajaran'] as String?;
+      // coba 'nama' dulu, fallback 'nama_mata_pelajaran'
+      mapel = mp['nama'] as String? ?? mp['nama_mata_pelajaran'] as String?;
     }
 
     String? kelasNama;
@@ -296,7 +394,7 @@ class JadwalItem {
     }
 
     return JadwalItem(
-      id: j['id'] as int,
+      id: j['id'] as int? ?? 0,
       mataPelajaran: mapel,
       kelas: kelasNama,
       ruang: ruangNama,
@@ -310,12 +408,21 @@ class JadwalItem {
 class AbsensiHariIni {
   final String status;
   final String? tanggal;
+  final String? jamMasuk;
+  final String? keterangan;
 
-  const AbsensiHariIni({required this.status, this.tanggal});
+  const AbsensiHariIni({
+    required this.status,
+    this.tanggal,
+    this.jamMasuk,
+    this.keterangan,
+  });
 
   factory AbsensiHariIni.fromJson(Map<String, dynamic> j) => AbsensiHariIni(
         status: j['status'] as String? ?? 'belum',
         tanggal: j['tanggal'] as String?,
+        jamMasuk: j['jam_masuk'] as String?,
+        keterangan: j['keterangan'] as String?,
       );
 
   String get statusLabel => switch (status) {
@@ -387,22 +494,39 @@ class TugasItem {
     this.mataPelajaran,
   });
 
-  // Untuk siswa: Laravel kirim relasi mata_pelajaran as nested Map
-  factory TugasItem.fromJson(Map<String, dynamic> j) => TugasItem(
-        id: j['id'] as int,
-        judul: j['judul'] as String? ?? '',
-        batasWaktu: j['batas_waktu'] as String?,
-        mataPelajaran: (j['mata_pelajaran']
-            as Map<String, dynamic>?)?['nama_mata_pelajaran'] as String?,
-      );
+  // Siswa: mata_pelajaran.nama (field 'nama', bukan 'nama_mata_pelajaran')
+  factory TugasItem.fromJson(Map<String, dynamic> j) {
+    String? mapel;
+    final mp = j['mata_pelajaran'];
+    if (mp is String) {
+      mapel = mp;
+    } else if (mp is Map<String, dynamic>) {
+      mapel = mp['nama'] as String? ?? mp['nama_mata_pelajaran'] as String?;
+    }
+    return TugasItem(
+      id: j['id'] as int? ?? 0,
+      judul: j['judul'] as String? ?? '',
+      batasWaktu: j['batas_waktu'] as String?,
+      mataPelajaran: mapel,
+    );
+  }
 
-  // FIX: Untuk ortu: field 'nama' (bukan 'judul') dan relasi mataPelajaran sama
-  factory TugasItem.fromJsonOrtu(Map<String, dynamic> j) => TugasItem(
-        id: j['id'] as int,
-        // Laravel Tugas model pakai field 'judul'
-        judul: j['judul'] as String? ?? j['nama'] as String? ?? '',
-        batasWaktu: j['batas_waktu'] as String?,
-        mataPelajaran: (j['mata_pelajaran']
-            as Map<String, dynamic>?)?['nama_mata_pelajaran'] as String?,
-      );
+  // OrangTua: mata_pelajaran.nama_mapel (field berbeda di ortu controller)
+  factory TugasItem.fromJsonOrtu(Map<String, dynamic> j) {
+    String? mapel;
+    final mp = j['mata_pelajaran'];
+    if (mp is String) {
+      mapel = mp;
+    } else if (mp is Map<String, dynamic>) {
+      mapel = mp['nama_mapel'] as String? ??
+          mp['nama'] as String? ??
+          mp['nama_mata_pelajaran'] as String?;
+    }
+    return TugasItem(
+      id: j['id'] as int? ?? 0,
+      judul: j['judul'] as String? ?? j['nama'] as String? ?? '',
+      batasWaktu: j['batas_waktu'] as String?,
+      mataPelajaran: mapel,
+    );
+  }
 }

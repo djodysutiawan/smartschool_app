@@ -1,14 +1,9 @@
 // lib/features/profile/screens/profile_screen.dart
 
-import 'dart:io';
-import 'dart:typed_data';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../data/providers/auth_provider.dart';
 import '../../../data/models/user_model.dart';
 
@@ -276,17 +271,10 @@ class _ProfileHeroHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final inisial =
         (user.displayName.isNotEmpty) ? user.displayName[0].toUpperCase() : 'U';
-
-    // FIX: strip /api prefix dari URL gambar sebelum dipakai Image.network
-    final rawUrl = user.fotoUrl ?? '';
-    final fotoUrl = AppConstants.fixImageUrl(rawUrl);
+    final fotoUrl = user.fotoUrl ?? '';
     final hasFoto = fotoUrl.isNotEmpty;
 
-    // Debug log URL agar mudah di-trace
-    if (rawUrl.isNotEmpty) {
-      debugPrint('📷 rawFotoUrl   : $rawUrl');
-      debugPrint('📷 fixedFotoUrl : $fotoUrl');
-    }
+    debugPrint('📷 fotoUrl (resolved): $fotoUrl');
 
     final roleColor = _roleColor(user.role);
 
@@ -362,7 +350,7 @@ class _ProfileHeroHeader extends StatelessWidget {
                   ),
                   const SizedBox(height: 28),
 
-                  // ── Avatar ───────────────────────────────────────
+                  // ── Avatar ───────────────────────────────────────────
                   Stack(
                     children: [
                       Container(
@@ -384,6 +372,7 @@ class _ProfileHeroHeader extends StatelessWidget {
                         clipBehavior: Clip.antiAlias,
                         child: hasFoto
                             ? _ProfileImage(
+                                key: ValueKey(fotoUrl),
                                 url: fotoUrl,
                                 inisial: inisial,
                               )
@@ -454,98 +443,32 @@ class _ProfileHeroHeader extends StatelessWidget {
   }
 }
 
-// ── Profile image widget — HttpClient manual (stabil untuk php artisan serve) ──
-//
-// Image.network Flutter sering "Connection closed while receiving data" saat
-// server adalah php artisan serve (single-threaded, lambat kirim binary).
-// Solusi: download bytes manual via HttpClient dengan timeout eksplisit,
-// lalu tampilkan dengan Image.memory — jauh lebih stabil.
-class _ProfileImage extends StatefulWidget {
-  const _ProfileImage({required this.url, required this.inisial});
+// ══════════════════════════════════════════════════════════════════════════
+// PROFILE IMAGE — Cross-platform (Web + Mobile)
+// Menggunakan Image.network karena dart:io tidak support Flutter Web.
+// Cache-busting sudah ditangani via ?v=timestamp di authProvider.
+// ══════════════════════════════════════════════════════════════════════════
+class _ProfileImage extends StatelessWidget {
+  const _ProfileImage({super.key, required this.url, required this.inisial});
   final String url;
   final String inisial;
 
   @override
-  State<_ProfileImage> createState() => _ProfileImageState();
-}
-
-class _ProfileImageState extends State<_ProfileImage> {
-  late Future<Uint8List?> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _downloadImage(widget.url);
-  }
-
-  @override
-  void didUpdateWidget(_ProfileImage old) {
-    super.didUpdateWidget(old);
-    if (old.url != widget.url) {
-      _future = _downloadImage(widget.url);
-    }
-  }
-
-  static Future<Uint8List?> _downloadImage(String url,
-      {int attempt = 1}) async {
-    const maxAttempts = 3;
-    const timeoutSec = 15;
-    try {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: timeoutSec)
-        ..idleTimeout = const Duration(seconds: timeoutSec);
-
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.set(HttpHeaders.connectionHeader, 'close');
-      req.headers.set(HttpHeaders.acceptHeader, 'image/*');
-
-      final res =
-          await req.close().timeout(const Duration(seconds: timeoutSec));
-      if (res.statusCode != 200) {
-        debugPrint('❌ Foto profil HTTP ${res.statusCode}: $url');
-        client.close();
-        return null;
-      }
-
-      final bytes = await consolidateHttpClientResponseBytes(res)
-          .timeout(const Duration(seconds: timeoutSec));
-      client.close();
-      debugPrint('✅ Foto profil OK (${bytes.length} bytes, attempt $attempt)');
-      return bytes;
-    } catch (e) {
-      // Log error LENGKAP agar bisa diketahui penyebabnya
-      debugPrint('⚠️  Foto attempt $attempt/$maxAttempts ERROR: $e');
-      if (attempt < maxAttempts) {
-        await Future.delayed(Duration(milliseconds: 500 * attempt));
-        return _downloadImage(url, attempt: attempt + 1);
-      }
-      debugPrint('❌ Foto profil gagal setelah $maxAttempts percobaan: $url');
-      return null;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Uint8List?>(
-      future: _future,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return const Center(
-            child: CircularProgressIndicator(
-                strokeWidth: 2, color: Colors.white54),
-          );
-        }
-        final bytes = snap.data;
-        if (bytes == null || bytes.isEmpty) {
-          return _InitialsWidget(inisial: widget.inisial);
-        }
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) =>
-              _InitialsWidget(inisial: widget.inisial),
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      headers: const {'Cache-Control': 'no-cache'},
+      loadingBuilder: (_, child, progress) {
+        if (progress == null) return child;
+        return const Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Colors.white54,
+          ),
         );
       },
+      errorBuilder: (_, __, ___) => _InitialsWidget(inisial: inisial),
     );
   }
 }

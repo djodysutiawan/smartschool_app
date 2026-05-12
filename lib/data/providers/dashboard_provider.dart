@@ -1,11 +1,17 @@
 // lib/data/providers/dashboard_provider.dart
+//
+// PERUBAHAN vs versi lama:
+//   • OrangTuaDashboard — Laravel TETAP kirim { success, data: {...} }
+//     jadi fromJson menerima wrapper. Model sudah disesuaikan.
+//   • Error message lebih spesifik (timeout, server error, dll.)
+//   • fetch() tidak re-create provider jika role tidak berubah
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/api_service.dart';
 import '../models/dashboard_model.dart';
 import 'auth_provider.dart';
 
-// ── Generic dashboard state ────────────────────────────────────────────────
+// ── State ──────────────────────────────────────────────────────────────────
 class DashboardState {
   final bool isLoading;
   final String? error;
@@ -14,7 +20,7 @@ class DashboardState {
   final SiswaDashboard? siswaDashboard;
   final AdminDashboard? adminDashboard;
   final GuruDashboard? guruDashboard;
-  final PiketDashboard? piketDashboard; // FIX: tambah PiketDashboard
+  final PiketDashboard? piketDashboard;
   final OrangTuaDashboard? orangTuaDashboard;
 
   const DashboardState({
@@ -67,9 +73,19 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
       _parse(res);
     } on Exception catch (e) {
       final msg = e.toString();
-      String err = 'Gagal memuat dashboard.';
-      if (msg.contains('403')) err = 'Akses ditolak untuk role ini.';
-      if (msg.contains('401')) err = 'Sesi habis, silakan login ulang.';
+      String err;
+      if (msg.contains('403')) {
+        err = 'Akses ditolak. Role tidak sesuai.';
+      } else if (msg.contains('401')) {
+        err = 'Sesi habis, silakan login ulang.';
+      } else if (msg.contains('Timeout') || msg.contains('timeout')) {
+        err = 'Koneksi timeout. Periksa jaringan Anda.';
+      } else if (msg.contains('SocketException') ||
+          msg.contains('Connection refused')) {
+        err = 'Tidak dapat terhubung ke server.';
+      } else {
+        err = 'Gagal memuat dashboard. Coba lagi.';
+      }
       state = state.copyWith(isLoading: false, error: err);
     }
   }
@@ -78,51 +94,55 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     try {
       switch (_role) {
         case 'siswa':
-          // Laravel: { success, data: { ... } }
+          // Laravel: { success: true, data: {...} }
           state = state.copyWith(
             isLoading: false,
             rawData: res,
             siswaDashboard: SiswaDashboard.fromJson(res),
           );
           break;
+
         case 'admin':
-          // Laravel: { success, data: { ... } }
           state = state.copyWith(
             isLoading: false,
             rawData: res,
             adminDashboard: AdminDashboard.fromJson(res),
           );
           break;
+
         case 'guru':
-          // Laravel: { success, data: { jadwal_hari_ini, statistik, ... } }
           state = state.copyWith(
             isLoading: false,
             rawData: res,
             guruDashboard: GuruDashboard.fromJson(res),
           );
           break;
+
         case 'guru_piket':
-          // FIX: Laravel piket tidak pakai wrapper { success, data }
-          // response langsung flat: { guru_aktif, stats, unread_count, ... }
+          // Laravel piket: flat JSON tanpa wrapper
           state = state.copyWith(
             isLoading: false,
             rawData: res,
             piketDashboard: PiketDashboard.fromJson(res),
           );
           break;
+
         case 'orang_tua':
-          // FIX: Laravel ortu tidak pakai wrapper { success, data }
-          // response langsung flat: { orang_tua, anak, absensi_hari_ini, ... }
+          // Laravel ortu: { success: true, data: {...} } — ADA wrapper
+          // OrangTuaDashboard.fromJson sudah handle { data: {...} }
           state = state.copyWith(
             isLoading: false,
             rawData: res,
             orangTuaDashboard: OrangTuaDashboard.fromJson(res),
           );
           break;
+
         default:
           state = state.copyWith(isLoading: false, rawData: res);
       }
     } catch (e) {
+      // ignore: avoid_print
+      print('❌ Dashboard parse error [$_role]: $e');
       state = state.copyWith(
         isLoading: false,
         error: 'Gagal memproses data dashboard.',
@@ -131,7 +151,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   }
 }
 
-// ── Provider factory ───────────────────────────────────────────────────────
+// ── Provider ───────────────────────────────────────────────────────────────
 final dashboardProvider =
     StateNotifierProvider<DashboardNotifier, DashboardState>((ref) {
   final role = ref.watch(currentUserProvider)?.role ?? 'siswa';
