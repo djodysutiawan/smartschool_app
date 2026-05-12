@@ -14,6 +14,7 @@ import '../../features/jadwal/screens/jadwal_screen.dart';
 import '../../features/absensi/screens/absensi_screen.dart';
 import '../../features/pengumuman/screens/pengumuman_screen.dart';
 import '../../features/notifikasi/screens/notifikasi_screen.dart';
+import '../../features/kehadiran/screens/ortu_absensi_screen.dart';
 import '../../shared/navigation/main_shell.dart';
 
 class AppRoutes {
@@ -58,7 +59,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     AppRoutes.siswaMateri,
     AppRoutes.siswaUjian,
     AppRoutes.siswaPelanggaran,
-    AppRoutes.ortuAbsensi,
+    // AppRoutes.ortuAbsensi — sudah punya screen sendiri
     AppRoutes.ortuNilai,
     AppRoutes.ortuTugas,
     AppRoutes.ortuKedisiplinan,
@@ -79,12 +80,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isAuth = auth.isAuthenticated;
       final hasAccess = AppRoutes.isAllowedRole(auth.user?.role);
 
-      // Belum login atau role tidak diizinkan → paksa ke login
       if (!isAuth || !hasAccess) {
         return isPublic ? null : AppRoutes.login;
       }
 
-      // Sudah login & masih di splash/login → ke home
       if (isAuth && hasAccess && isPublic) {
         return AppRoutes.homeForRole(auth.user?.role);
       }
@@ -131,6 +130,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.siswaAbsensi,
             builder: (_, __) => const AbsensiScreen(),
           ),
+          // ── Ortu: Kehadiran ─────────────────────────────────────────────
+          GoRoute(
+            path: AppRoutes.ortuAbsensi,
+            builder: (_, __) => const OrtuAbsensiScreen(),
+          ),
+          // ── Coming Soon ─────────────────────────────────────────────────
           for (final route in comingSoonRoutes)
             GoRoute(
               path: route,
